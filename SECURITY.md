@@ -34,7 +34,7 @@ Vic reports that a classmate used Geez during Tuesday’s class and pointed out 
 
 ## November 23 live testing
 
-November 23 morning check: Duncan emailed at 9:40 AM Eastern that he was running a thesis. An anonymous research run began at 9:39:51 and reached the pinned local models. The timing is consistent with his test. He has not yet reported a result, device, or completed phone workflow.
+November 23 morning check: a classmate emailed at 9:40 AM Eastern that he was running a thesis. An anonymous research run began at 9:39:51 and reached the pinned local models. The timing is consistent with his test. He has not yet reported a result, device, or completed phone workflow.
 
 ## Open verification
 
