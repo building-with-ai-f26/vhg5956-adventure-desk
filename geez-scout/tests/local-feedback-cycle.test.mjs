@@ -1,11 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {LOCAL_WRITER,LOCAL_CRITIC,LOCAL_VQA_SKILLS,localTask,buildFeedbackTask,localFeedbackCycle} from '../research/local-feedback-cycle.mjs';
-import {simpleThesis,simpleThesisCycleTask,applyThesisEvidenceBoundary} from '../research/simple-thesis.mjs';
+import {simpleThesis,simpleThesisCycleTask,applyThesisEvidenceBoundary,describeUnchangedProposal} from '../research/simple-thesis.mjs';
 import {simpleScout} from '../research/simple-scout.mjs';
 import {readFileSync} from 'node:fs';
 import {parseScoutDetail} from '../research/scout-sources.mjs';
 const review=observation=>({claim_tested:'Injected transport fixture; no semantic qualification.',counterexample:observation,countercheck:'Injected evidence inspection, not actual model qualification.'});
+
+test('a correction that the models leave out is not presented as new wording',async()=>{
+ const draft='Acquire an existing business. Location is undecided.';
+ const messages=[{role:'assistant',content:'Earlier reply about the business.',assistant_proposed_draft:draft},
+  {role:'user',content:'Revise that to keep my option to run the company.'}];
+ const modelReply='Ask the owner which responsibilities would transfer.';
+ const caller=async(model)=>({value:model===LOCAL_CRITIC?{feedback:review('Keep the newly requested wording in the proposed draft.')}:{draft,reply:modelReply}});
+ const result=await simpleThesis({messages},()=>{},{caller});
+ assert.equal(result.proposal_unchanged,true);
+ assert.match(result.reply,/wording is unchanged/);
+ assert.equal(result.audit.final.reply,modelReply);
+ assert.equal(result.draft,draft);
+});
+
+test('compare a working-thesis edit to the editor, and a chat reply to its previous proposal',()=>{
+ const prior='Earlier proposal for a manufacturing company.';
+ const draft='Acquire a service business in the city.';
+ const value={draft,reply:'Check the seller handover responsibilities.'};
+ const messages=[{role:'assistant',content:'A different proposal.',assistant_proposed_draft:prior}];
+ const user=content=>({role:'user',content});
+ assert.match(describeUnchangedProposal(value,{draft,messages:[...messages,user('Change the earlier proposal.')]}).reply,/matches your working thesis/);
+ assert.equal(describeUnchangedProposal(value,{draft,messages:[...messages,user('Propose a concrete revision to my working thesis.')]}).proposal_unchanged,true);
+ assert.equal(describeUnchangedProposal(value,{draft:'',messages:[user('Help me write a thesis.')]}),value);
+ assert.equal(simpleThesisCycleTask({draft,messages}).schema.properties.reply.maxLength,650);
+});
 const schema={type:'object',additionalProperties:false,required:['draft'],properties:{draft:{type:'string'}}};
 test('writer → other-model feedback → same-writer revision, with exact version binding',async()=>{const calls=[];let snapshot;const r=await localFeedbackCycle({input:{idea:'B2B'},schema,instructions:'Work',feedbackInstructions:'Critique'},{checkpoint:async s=>{snapshot=s;},caller:async(model,prompt,s)=>{calls.push(model);if(calls.length===1)return {value:{draft:'initial'}};if(calls.length===2){assert.ok(snapshot);assert.ok(prompt.includes(snapshot.initial_hash));assert.ok(prompt.includes('initial'));return {value:{feedback:review('Retain the B2B direction and include its exclusion.')}};}assert.ok(prompt.includes('Retain the B2B'));return {value:{draft:'revised'}};}});assert.deepEqual(calls,[LOCAL_WRITER,LOCAL_CRITIC,LOCAL_WRITER]);assert.equal(r.value.draft,'revised');assert.equal(r.process.approval,false);assert.equal(r.process.final_independently_rechecked,false);assert.equal(r.process.feedback_on_hash,snapshot.initial_hash);assert.notEqual(r.process.final_hash,snapshot.initial_hash);assert.equal(r.test_only,true);});
 test('both runtime VQA skills are actually injected into the correct model calls',async()=>{let n=0;const r=await localFeedbackCycle({input:{},schema,instructions:'Work',feedbackInstructions:'Critique'},{caller:async(model,prompt)=>{n++;assert.ok(prompt.startsWith(model===LOCAL_WRITER?LOCAL_VQA_SKILLS.writer.text:LOCAL_VQA_SKILLS.critic.text));return {value:n===2?{feedback:review('Evidence-specific diagnostic feedback for the initial work.')}:{draft:n===1?'initial':'revised'}};}});assert.equal(n,3);assert.equal(r.process.writer_vqa_sha256,LOCAL_VQA_SKILLS.writer.sha256);assert.equal(r.process.critic_vqa_sha256,LOCAL_VQA_SKILLS.critic.sha256);assert.deepEqual(r.audit.traces.map(t=>t.local_vqa_skill_sha256),[LOCAL_VQA_SKILLS.writer.sha256,LOCAL_VQA_SKILLS.critic.sha256,LOCAL_VQA_SKILLS.writer.sha256]);});

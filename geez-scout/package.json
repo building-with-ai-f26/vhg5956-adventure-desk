@@ -9,6 +9,6 @@
   "scripts": {
     "start": "node demo/start-scouting.mjs",
     "models:register": "node scripts/register-local-models.mjs",
-    "test": "node --test tests/product-analytics.test.mjs tests/local-feedback-cycle.test.mjs tests/public-company-sources.test.mjs tests/thesis-conversation-context.test.mjs"
+    "test": "node --test tests/product-analytics.test.mjs tests/local-feedback-cycle.test.mjs tests/public-company-sources.test.mjs tests/thesis-conversation-context.test.mjs tests/thesis-intent-regression.test.mjs"
   }
 }
