@@ -50,3 +50,24 @@ test('comparison renders distinct escaped current and proposed text without appl
  const blank=setup('','Notes');vm.runInContext('state.pending={draft:"Proposal"};__renderProposal();',blank.context);
  assert.doesNotMatch(blank.nodes.get('proposal').innerHTML,/Compare with your current thesis/);
 });
+
+test('copy shares only the exact visible working thesis, including unsaved wording',async()=>{
+ const f=setup(),copied=[];
+ f.context.navigator={clipboard:{writeText:async text=>copied.push(text)}};
+ f.nodes.get('idea').value='  Current draft\nwith an edit.  ';
+ const before=f.state();
+ await f.nodes.get('copy-working').onclick();
+ assert.deepEqual(copied,['  Current draft\nwith an edit.  ']);
+ assert.deepEqual(f.state(),before);assert.equal(f.calls.some(c=>c[0]==='start'),false);
+ assert.match(f.nodes.get('copy-status').textContent,/copied/);
+});
+test('copy handles empty text and selects the working editor if clipboard access fails',async()=>{
+ const f=setup();const editor=f.nodes.get('idea');let selected=0;
+ editor.select=()=>{selected++};editor.value='  ';
+ await f.nodes.get('copy-working').onclick();assert.equal(selected,0);
+ assert.match(f.nodes.get('copy-status').textContent,/Enter/);
+ editor.value='Current editable thesis';
+ f.context.navigator={clipboard:{writeText:async()=>{throw Error('denied')}}};
+ await f.nodes.get('copy-working').onclick();assert.equal(selected,1);
+ assert.match(f.nodes.get('copy-status').textContent,/selected/);
+});
