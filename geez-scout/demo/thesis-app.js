@@ -112,6 +112,14 @@ function render(){
   out.innerHTML+=`<article class="paper card source-evidence-card"><p class="eyebrow">${prospect?'OPERATING-COMPANY PROSPECT':'BROKER-ADVERTISED BUSINESS'}</p><h2>${e(c.title)}</h2><p>${prospect?'Sale status unknown · no willingness to sell established':'Advertised availability unconfirmed'}</p><p class="small">${e(c.location)}</p><h3>Why investigate</h3>${card.excerpts.map(x=>`<blockquote>${e(x.quote)}</blockquote>`).join('')}<h3>Operating context for a size check</h3>${card.operating_clues?.length?card.operating_clues.map(x=>`<blockquote>${e(x.quote)}</blockquote>`).join(''):'<p class="small">No operating-scale clue selected. Financial size remains unverified.</p>'}${financialHtml(c)}<a href="${e(c.url)}" target="_blank" rel="noopener noreferrer">${prospect?'Read the company website':'Read the original listing'} ↗</a><p class="small">Accessed ${e(c.source_receipt.accessed_at)}. Selected source excerpts, not the complete page. Source statements have not been independently verified.</p><p class="small">${e(flow)} This is not investment diligence or full VQA approval.</p></article>`;
  }
  out.innerHTML+=`<p class="notice">${e(r.notice)}</p>`;
+ if(r.cards.length===0){
+  out.innerHTML+=`<section class="paper card"><h3>Review your search</h3><p>No supported match in the sources checked. Review the coverage above. If the request missed something, edit your working thesis and keep the conditions that matter to you.</p><button id="edit-empty-thesis" type="button">Edit working thesis</button><p class="small">Your current draft and notes stay in place. Choose “Research this thesis” when you are ready to search again.</p></section>`;
+  el('edit-empty-thesis').onclick=()=>{
+   const editor=el('idea');
+   editor.focus({preventScroll:true});
+   editor.scrollIntoView({block:'center'});
+  };
+ }
 }
 async function init(){try{const me=await api('/api/me');if(!me.authenticated)return login();session=me.session||(await api('/api/session',{})).session;load();desk();}catch(error){login(error.message);}}
 init();
