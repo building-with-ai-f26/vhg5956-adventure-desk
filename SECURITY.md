@@ -28,6 +28,12 @@ The November 23 live release is Site version 22 from source commit 0011b09dcc972
 - The hosting runtime rejected the initial redirect setting for outbound requests. The fix uses manual redirect handling and rejects non-success responses, so credentials are never sent to redirected destinations.
 - New production requests are limited per visitor and per session. Supabase checks service-only access and hashes opaque visitor tickets. An expired or revoked ticket does not get access to its session. Queue capacity is bounded and a worker can lease only one model job at a time. No paid AI provider or file-bucket integration is configured. The estimated marginal operating cost is $0.01 per run, with $0 in model API fees and no metered electricity estimate.
 
+## November 30 agent review
+
+I asked the coding agent to check whether a visitor could open private desk views without signing in. The agent opened the public entry page in a fresh signed-out context, then requested the status and saved-research views. The entry page loaded (HTTP 200). Both private views returned HTTP 401 with the sign-in prompt and a private, no-store cache policy. Neither response contained job or worker data. The November 22 two-session check above covers the separate case of a signed-in visitor attempting to read another visitor’s job.
+
+The original audit found that a diagnostic had printed a worker credential. The credential and database proof were rotated, and the previous credential was rejected for new work. The deployment also changed how it handles redirects so a credential stays at its intended destination. The November 30 checks found no new access failure requiring a code change. [View the live-desk PostHog replay screenshot](docs/images/build3-live-desk-replay.jpg).
+
 ## Class feedback
 
 Vic reports that a classmate used Geez during Tuesday’s class and pointed out bugs. This build addresses the public worker connection and workflow problems found during that testing. The earlier test’s device and completion of the full workflow have not been confirmed.
@@ -38,4 +44,4 @@ November 23 morning check: a classmate emailed at 9:40 AM Eastern that he was ru
 
 ## Open verification
 
-A classmate still needs to complete the core workflow on a phone. Disclose the separate legacy D1 area and shared group gate, and preserve the actual November 22 and November 23 commit evidence. Icerynk has a draft with the required link, note and live isolation image, and shows that it has not been submitted.
+A classmate still needs to complete the core workflow on a phone. Disclose the separate legacy D1 area and shared group gate, and preserve the actual November 22 and November 23 commit evidence. The original Build 3 submission included the live isolation screenshot.
