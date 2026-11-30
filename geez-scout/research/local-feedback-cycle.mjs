@@ -14,15 +14,17 @@ export const LOCAL_VQA_SKILLS={writer:{text:writerVqa,sha256:createHash('sha256'
 export function buildInitialTask({input,instructions,schema}){return {prompt:instructions+'\nReturn the requested JSON object.\nINPUT:\n'+JSON.stringify(input),schema};}
 export function formatLocalFeedback(value){return typeof value==='string'?value:'Requirement tested: '+value.claim_tested+'\nCounterexample: '+value.counterexample+'\nCountercheck: '+value.countercheck;}
 export function buildRevisionTask({input,instructions,schema,initial,feedback}){return {prompt:instructions+'\nImprove your initial work using the feedback. The investor’s latest intent takes precedence over feedback. Preserve what is already correct; fix omissions, unsupported claims and weak wording. Do not score or approve your own work. Return only the requested final JSON object.\n'+JSON.stringify({original:input,initial_work:initial,gemma_feedback:formatLocalFeedback(feedback)}),schema};}
-export function buildFeedbackTask({input,initial,instructions,feedbackInstructions}){
- const detail={type:'object',additionalProperties:false,required:['claim_tested','counterexample','countercheck'],properties:{claim_tested:{type:'string',minLength:20,maxLength:1200},counterexample:{type:'string',minLength:20,maxLength:1200},countercheck:{type:'string',minLength:20,maxLength:1200}}};
+export function buildFeedbackTask({input,initial,instructions,feedbackInstructions,feedbackFieldLimit=1200}){
+ const detail={type:'object',additionalProperties:false,required:['claim_tested','counterexample','countercheck'],properties:{claim_tested:{type:'string',minLength:20,maxLength:feedbackFieldLimit},counterexample:{type:'string',minLength:20,maxLength:feedbackFieldLimit},countercheck:{type:'string',minLength:20,maxLength:feedbackFieldLimit}}};
  return {schema:{type:'object',additionalProperties:false,required:['feedback'],properties:{feedback:detail}},prompt:feedbackInstructions+'\nTry to falsify the claim that the OTHER model’s work satisfies this actual user/task. Return exactly {"feedback":{"claim_tested":"text","counterexample":"text","countercheck":"text"}}. All three fields always appear. Diagnose actual supplied evidence; DeepSeek alone writes the revision. No imagined permissions, replacement reply, alternative billing-plan list, score or manufactured faults.\n'+JSON.stringify({task_instructions:instructions,original:input,initial_hash:feedbackHash(initial),other_model_work:initial})};
 }
-export async function localTask(model,prompt,schema,{caller=scoutLocalCall,signal,predict=3072,stage='local_work'}={}){
+export async function localTask(model,prompt,schema,{caller=scoutLocalCall,signal,predict=3072,extraTokens=0,stage='local_work'}={}){
  const method=model===LOCAL_WRITER?LOCAL_VQA_SKILLS.writer:LOCAL_VQA_SKILLS.critic;
  prompt=method.text+'\nTASK:\n'+prompt;
  const need=Buffer.byteLength(prompt)+predict+1024,context=[4096,6144,8192,12288,16384,24576,32768].find(n=>n>=need);
  if(!context)throw Error('The complete input is too large for this local run. Your text is preserved.');
+ // Use spare room in this context for long reviews without dropping input or increasing memory.
+ predict+=Math.min(extraTokens,context-need);
  signal?.throwIfAborted();
  try{
   const r=await caller(model,prompt,schema,{predict,context,signal});validateScoutJson(r.value,schema);
@@ -30,7 +32,7 @@ export async function localTask(model,prompt,schema,{caller=scoutLocalCall,signa
   return {value:structuredClone(r.value),trace:{stage,model,local_vqa_skill_sha256:method.sha256,prompt_sha256:feedbackHash(prompt),schema_sha256:feedbackHash(schema),prompt,schema:structuredClone(schema),context,predict,...r.trace}};
  }catch(error){error.failed_call={model,stage,prompt,schema,context,predict,...(error.sampling?{sampling:error.sampling}:{})};throw error;}
 }
-export async function localFeedbackCycle({input,schema,instructions,feedbackInstructions,validate=()=>{},progress=()=>{}},{caller=scoutLocalCall,signal,checkpoint}={}){
+export async function localFeedbackCycle({input,schema,instructions,feedbackInstructions,feedbackFieldLimit,feedbackExtraTokens=0,validate=()=>{},progress=()=>{}},{caller=scoutLocalCall,signal,checkpoint}={}){
  const actual=caller===scoutLocalCall,traces=[],checkpoints=[];let initial,feedback,final,initialHash;
  if(SCOUT_LOCAL_PINS[LOCAL_WRITER].independence_key===SCOUT_LOCAL_PINS[LOCAL_CRITIC].independence_key)throw Error('The writer cannot critique its own work.');
  try{
@@ -41,8 +43,8 @@ export async function localFeedbackCycle({input,schema,instructions,feedbackInst
   if(checkpoint)await checkpoint(structuredClone(snapshot));
   else if(actual){const dir=new URL('../.baseline-artifacts/',import.meta.url);await mkdir(dir,{recursive:true});const file=new URL(randomUUID()+'.feedback-initial.json',dir),raw=JSON.stringify(snapshot,null,2);await writeFile(file,raw,{flag:'wx'});checkpoints.push({file:file.href,sha256:createHash('sha256').update(raw).digest('hex'),phase:'initial_before_feedback'});}
   progress({message:'Gemma is giving focused feedback',phase:'feedback',completed_steps:1,total_steps:3});
-  const critiqueTask=buildFeedbackTask({input,initial,instructions,feedbackInstructions});
-  const critique=await localTask(LOCAL_CRITIC,critiqueTask.prompt,critiqueTask.schema,{caller,signal,predict:LOCAL_CRITIC_PREDICT,stage:'gemma_feedback'});feedback=formatLocalFeedback(critique.value.feedback);traces.push(critique.trace);
+  const critiqueTask=buildFeedbackTask({input,initial,instructions,feedbackInstructions,feedbackFieldLimit});
+  const critique=await localTask(LOCAL_CRITIC,critiqueTask.prompt,critiqueTask.schema,{caller,signal,predict:LOCAL_CRITIC_PREDICT,extraTokens:feedbackExtraTokens,stage:'gemma_feedback'});feedback=formatLocalFeedback(critique.value.feedback);traces.push(critique.trace);
   if(feedbackHash(initial)!==initialHash)throw Error('The initial work changed during feedback.');
   progress({message:'DeepSeek is improving the answer from Gemma’s feedback',phase:'revise',completed_steps:2,total_steps:3});
   const revisionTask=buildRevisionTask({input,instructions,schema,initial,feedback});

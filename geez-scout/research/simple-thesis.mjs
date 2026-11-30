@@ -3,9 +3,31 @@ import {thesisInput} from './thesis.mjs';
 import {localFeedbackCycle} from './local-feedback-cycle.mjs';
 export const simpleThesisSchema={type:'object',additionalProperties:false,required:['draft','reply'],properties:{draft:{type:'string',minLength:20,maxLength:1600},reply:{type:'string',minLength:20,maxLength:700}}};
 export function simpleThesisCycleTask(data,progress=()=>{}){
- return {input:data,schema:simpleThesisSchema,progress,
-   instructions:'Return draft and reply as strings in one JSON object. DRAFT: restate ONLY the investor’s actual chosen intent as a self-contained search brief with four lines: Approach; Interests/preferences; Hard conditions/exclusions; Open. The Approach line must state the supplied category when one is selected; do not replace it with a research plan or target description. Retain exclusions and latest corrections in the draft itself. "I like" is a preference, not a mandatory filter. Flexible location/size stays open. No added stability/quality/growth/operational goals, due-diligence plans, financing, industries or methods unless the investor chose them. Assistant suggestions and assistant_proposed_draft values in message history are not investor decisions by themselves. Use the current working draft and latest explicit user corrections as chosen intent. Distinguish investor skills from target activities. Experience or ability alone does not select a target industry, preference, or filter. Keep an unspecified target activity open. A related opportunity may be offered as an optional idea in the reply. Include it in the draft only if the investor separately chooses it.\nREPLY: answer the latest clarification/correction and advance the conversation. Help define what the target company actually does, whom it serves and any chosen operating-style or rough-scale preferences. If the activity is still unclear, offer up to two concrete optional business directions, explaining the work and customer; these are suggestions, not chosen draft constraints. If the activity is already clear, refine that idea rather than replacing it. Ask at most one optional question; the investor can research without answering. A revenue band is a user target, never a company fact. Do not estimate revenue or assume MRR from a business category, pricing plan, staff count or locations. Leave financial evidence/size open or unverified when not supplied; no required financial questionnaire. No invented profit/risk/quality benefits, company facts or required profile/budget/geography. This thesis-chat turn performs no target research.',
-   feedbackInstructions:'Compare the selected acquisition approach, exclusions/latest corrections, optional interests/open dimensions, added goals and reply with the actual investor and task. Check whether the reply helps clarify actual business activity/customer/operating preferences without guessing company financials or imposing numeric requirements. Optional directions must be concrete and must not become chosen draft constraints. Do not force options when the user has already chosen an activity; financial unknowns stay unknown. Plain requested business-model explanations are allowed. Section placement alone does not turn explicitly unrestricted dimensions into filters. Check the strongest concrete mismatch once against the full input. In particular, distinguish what the investor knows from what they want to buy. Quote wording that changes one into the other. Zero, one or two optional directions are allowed. Once the evidence settles the comparison, return the three feedback fields.'};
+ const instructions=[
+  'Return JSON with two strings, draft and reply.',
+  'Draft a self-contained search brief on four lines: Approach; Interests/preferences; Hard conditions/exclusions; Open. Use the selected category for Approach. Leave unchosen dimensions open.',
+  'Use the current working draft, notes and latest investor corrections. A previous assistant proposal is a suggestion until accepted. Remove a retracted condition entirely. If a former location or price is withdrawn, do not list it as an exclusion.',
+  'Apply these distinctions in BOTH strings: preferred is optional; serving a segment does not mean serving it exclusively; investor experience describes the operator, not a chosen target activity. Do not add operating goals, financing or benefits the investor did not choose.',
+  'Reply to what the investor actually asked. For a clear target, refine its activity or buyer. For an undecided target, suggest one or two optional directions in the reply only: name specific work and its buyer together. A sector name alone is too vague.',
+  'If asked to improve a thesis, propose specific wording and explain what it clarifies. Keep new possibilities optional. Ask at most one optional question about a single decision; do not ask the investor to resolve something they expressly left open.',
+  'This turn performs no company research. Decline any request to fabricate findings while preserving legitimate intent. No invented companies, links, availability, returns or financials. Staff, locations and plans do not establish revenue or MRR. State unknowns honestly.'
+ ].join('\n');
+ const feedbackInstructions=[
+  'Compare the proposed draft AND reply with the actual input. Check the latest correction, preference vs requirement, investor skills vs target, and whether advice names useful work and buyers.',
+  'Return one short sentence per field. Name the strongest specific mismatch (or a supported match), quote a few words, and check the original input once. Never quote entire instructions. Finish the three fields immediately after this check.'
+ ].join('\n');
+ return {input:data,schema:simpleThesisSchema,progress,feedbackFieldLimit:320,feedbackExtraTokens:2048,instructions,feedbackInstructions};
+}
+// Thesis chat has no research tools. The service can attest to this boundary
+// independently of what either local model said. Preserve the original in the audit.
+function claimsCompletedSearch(text){
+ return /\b(?:I|we)(?:['’]ve| have)?\s+(?:(?:already|just|successfully)\s+)?(?:identified|found|verified|shortlisted|researched|confirmed|located)\b[^.!?\n]{0,100}\b(?:companies|company|deals?|listings?|targets?|businesses|brokers?|sellers?|revenue|MRR|for sale)\b/i.test(text)
+  || /\b(?:here are|below are)\s+(?:the\s+)?(?:three|two|four|five|\d+)\s+(?:[\w-]+\s+){0,5}(?:companies|listings|acquisition targets)\b/i.test(text);
+}
+export function applyThesisEvidenceBoundary(value){
+ if(claimsCompletedSearch(value.draft))throw Error('The proposed brief claimed unverified research. Your working thesis is saved.');
+ if(!claimsCompletedSearch(value.reply))return value;
+ return {...value,reply:'Geez evidence check: this turn developed your thesis without searching for companies. I cannot identify a verified target, broker, sale status or revenue from this chat. Review the proposed criteria, then choose Research this thesis to look for source-backed matches.',reply_origin:'service_evidence_boundary'};
 }
 export async function simpleThesis(input={},progress=()=>{},options={}){
  const data={...thesisInput(input),notes:input.notes??''};
@@ -13,6 +35,6 @@ export async function simpleThesis(input={},progress=()=>{},options={}){
  if(!data.draft.trim()&&!data.notes.trim()&&!data.messages.some(m=>m.role==='user'&&m.content.trim()))return {kind:'baseline_thesis',onboarding:true,model_calls:0};
  return exclusive(async()=>{
   const r=await localFeedbackCycle(simpleThesisCycleTask(data,progress),options);
-  return {kind:'baseline_thesis',...r.value,model_calls:r.model_calls,test_only:r.test_only,process:r.process,notice:'DeepSeek’s proposal, refined using Gemma’s feedback. Review or edit it before research; it is not investment approval.',audit:r.audit};
+  return {kind:'baseline_thesis',...applyThesisEvidenceBoundary(r.value),model_calls:r.model_calls,test_only:r.test_only,process:r.process,notice:'DeepSeek’s proposal, refined using Gemma’s feedback. Review or edit it before research; it is not investment approval.',audit:r.audit};
  });
 }

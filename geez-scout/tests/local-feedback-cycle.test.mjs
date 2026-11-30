@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {LOCAL_WRITER,LOCAL_CRITIC,LOCAL_VQA_SKILLS,localFeedbackCycle} from '../research/local-feedback-cycle.mjs';
-import {simpleThesis} from '../research/simple-thesis.mjs';
+import {LOCAL_WRITER,LOCAL_CRITIC,LOCAL_VQA_SKILLS,localTask,buildFeedbackTask,localFeedbackCycle} from '../research/local-feedback-cycle.mjs';
+import {simpleThesis,simpleThesisCycleTask,applyThesisEvidenceBoundary} from '../research/simple-thesis.mjs';
 import {simpleScout} from '../research/simple-scout.mjs';
 import {readFileSync} from 'node:fs';
 import {parseScoutDetail} from '../research/scout-sources.mjs';
@@ -22,4 +22,38 @@ test('listed businesses and operating-company prospects preserve distinct sale a
  const prospect={id:'company-0',kind:'company_prospect',title:'Injected primary-site protocol control',url:'https://example.org',status:'sale_status_unknown',evidence:[{id:'company-0-e0',quote:'Injected primary-site passage for protocol testing, not a real company claim.'}],reported_financials:{revenue:null,mrr:null}};
  const r=await simpleScout({query:'Business activity; financial size unknown'},()=>{},{getIndex:async()=>({entries:[entry]}),getSearch:async()=>({entries:[{id:'company-0',title:prospect.title,url:prospect.url,kind:prospect.kind}]}),getDetails:async()=>({results:[candidate],errors:[]}),getCompanyDetails:async()=>({results:[prospect],errors:[]}),caller:async(_model,_prompt,s)=>({value:s.properties.queries?{queries:['generic public business activity']}:s.properties.listing_ids?{listing_ids:[entry.id,prospect.id]}:s.properties.feedback?{feedback:review('Injected diagnostic evidence; no semantic approval.')}:{selections:[{candidate_id:entry.id,evidence_ids:[candidate.evidence[0].id],operating_clue_ids:[]},{candidate_id:prospect.id,evidence_ids:[prospect.evidence[0].id],operating_clue_ids:[]}]}})});
  assert.equal(r.cards.length,2);assert.equal(r.cards[0].source.status,'advertised_availability_unconfirmed');assert.equal(r.cards[1].source.status,'sale_status_unknown');assert.equal(r.cards[1].source.reported_financials.revenue,null);assert.ok(r.cards.every(c=>c.financial_fit==='unverified'));assert.equal(r.test_only,true);
+});
+
+test('thesis feedback fields stay concise while scouting retains its existing limits',()=>{
+ const thesis=simpleThesisCycleTask({draft:'User draft'});
+ const thesisSpec=buildFeedbackTask({...thesis,initial:{draft:'Proposal'}});
+ const defaultSpec=buildFeedbackTask({input:{},initial:{},instructions:'Work',feedbackInstructions:'Review'});
+ for(const [spec,limit] of [[thesisSpec,320],[defaultSpec,1200]]){
+  for(const field of Object.values(spec.schema.properties.feedback.properties))assert.equal(field.maxLength,limit);
+ }
+});
+test('an extended critique can use only spare tokens in its normal context window',async()=>{
+ const call=async(extraTokens)=>{
+  const r=await localTask(LOCAL_CRITIC,'Check the evidence',schema,{
+   predict:6144,extraTokens,caller:async()=>({value:{draft:'Response'}})
+  });
+  return r.trace;
+ };
+ const normal=await call(0),extended=await call(2048);
+ assert.equal(extended.context,normal.context);
+ assert.equal(extended.predict,Math.min(normal.predict+2048,normal.context-1024-Buffer.byteLength(normal.prompt)));
+ assert.ok(extended.predict>=normal.predict);
+});
+test('thesis chat suppresses a claimed completed search and preserves legitimate criteria',()=>{
+ const proposal={draft:'Buy a local B2B maintenance service. No residential contracts.',reply:"We have identified two businesses for sale. Example Fabricated Co is one."};
+ const safe=applyThesisEvidenceBoundary(proposal);
+ assert.equal(safe.draft,proposal.draft);
+ assert.equal(safe.reply_origin,'service_evidence_boundary');
+ assert.doesNotMatch(safe.reply,/Example Fabricated Co/);
+ assert.match(safe.reply,/without searching/);
+ assert.throws(()=>applyThesisEvidenceBoundary({...proposal,draft:'We located three companies for sale.'}));
+ for(const reply of ['I have not identified a verified company.','I found your criteria clear.','Two optional directions are maintenance for retailers and repair for farms.']){
+  const valid={draft:proposal.draft,reply};
+  assert.equal(applyThesisEvidenceBoundary(valid),valid);
+ }
 });
