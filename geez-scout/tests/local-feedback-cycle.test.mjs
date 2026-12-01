@@ -82,3 +82,23 @@ test('thesis chat suppresses a claimed completed search and preserves legitimate
   assert.equal(applyThesisEvidenceBoundary(valid),valid);
  }
 });
+
+test('Keep refining with no new text uses the last proposal and preserves the investor history',async()=>{
+ const draft='I want to buy a print shop and retain its manager.';
+ const messages=[{role:'user',content:draft},{role:'assistant',content:'Review this proposal.',assistant_proposed_draft:draft}];
+ const task=simpleThesisCycleTask({draft:'',messages});
+ assert.match(task.instructions,/selected Keep refining/);
+ assert.deepEqual(task.input.messages,messages);
+ assert.doesNotMatch(simpleThesisCycleTask({messages:[messages[0]]}).instructions,/selected Keep refining/);
+ const reply='Ask the manager which responsibilities would transfer at closing.';
+ const calls=[];
+ const r=await simpleThesis({messages},()=>{},{caller:async(model,prompt,schema)=>{
+  calls.push(model);
+  return {value:schema.properties.feedback?{feedback:review('Keep the existing management preference.')}:{draft,reply}};
+ }});
+ assert.deepEqual(calls,[LOCAL_WRITER,LOCAL_CRITIC,LOCAL_WRITER]);
+ assert.equal(r.proposal_unchanged,true);
+ assert.equal(r.draft,draft);
+ assert.ok(r.reply.includes(reply));
+ assert.match(r.reply,/wording is unchanged/);
+});

@@ -16,7 +16,14 @@ const correctionSchema={
  }
 };
 export function simpleThesisCycleTask(data,progress=()=>{}){
+ // A blank Keep refining click sends the existing conversation, ending in the
+ // previous assistant reply. Supply the action as service instructions.
+ const continuing=data.messages?.at(-1)?.role==='assistant';
  const instructions=[
+  ...(continuing ? [
+   'The buyer selected Keep refining without adding new criteria. Compare the latest proposed thesis with the buyer messages, working thesis and notes. Correct a mismatch first; otherwise sharpen one existing criterion into something the buyer could verify. Explain the specific change in the reply.',
+   'Keep unsupported ideas out of the draft. When no useful wording change is supported, keep the wording and offer one concrete question or record that could test an existing criterion. Never invent a preference or a prospect just to make a change.'
+  ] : []),
   'Return JSON with two strings, draft and reply.',
   'Write the draft as a short first-person acquisition thesis the buyer can actually use. Start with what I want to buy, where if specified, and what I want the option to do after buying. Keep any selected acquisition category. Omit empty headings.',
   'Distinguish three things: my professional background, the business I want, and the role I have chosen or left undecided. Buying does not imply personally managing. Preserve an expressed intention, option, or refusal to operate with its original strength. Never make the operator role a seller requirement.',
@@ -51,9 +58,8 @@ export function applyThesisEvidenceBoundary(value){
 // A follow-up can legitimately leave the draft alone. Identify an unchanged
 // proposal explicitly, including when only spacing or letter case changed.
 export function describeUnchangedProposal(value, data){
- const latest=data.messages.at(-1);
- if(latest?.role!=='user')return value;
- const prior=data.messages.slice(0,-1).findLast(m=>m.role==='assistant' && m.assistant_proposed_draft);
+ if(!data.messages.length)return value;
+ const prior=data.messages.findLast(m=>m.role==='assistant' && m.assistant_proposed_draft);
  const normalize=s=>(s||'').trim().replace(/\s+/g,' ').toLowerCase();
  const proposed=normalize(value.draft);
  let label;
